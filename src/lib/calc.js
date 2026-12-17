@@ -2,6 +2,12 @@ const DAY = 24 * 60 * 60 * 1000;
 
 const isNum = (v) => typeof v === 'number' && Number.isFinite(v);
 
+/** 輸入框的文字轉數字；允許千分位逗號，空白、負數或不是數字都回傳 null */
+export function toNum(v) {
+  const s = String(v ?? '').replace(/,/g, '').trim();
+  return s === '' || !Number.isFinite(Number(s)) || Number(s) < 0 ? null : Number(s);
+}
+
 /** 手機當地的日期。不能用 toISOString()，台灣早上 8 點前會變成前一天 */
 export function localDate(d = new Date()) {
   const pad = (n) => String(n).padStart(2, '0');
@@ -72,26 +78,29 @@ export function serviceStatus(plan, service, odo, today) {
     .filter((p) => p.item && (p.km || p.months))
     .map((p) => {
       const last = service.filter((s) => s.items.includes(p.item)).sort(byNewest)[0];
-      if (!last) return { ...p, last: null, state: 'none', progress: 0, kmLeft: null, daysLeft: null };
+      if (!last) return { ...p, last: null, state: 'none', progress: 0, kmLeft: null, daysLeft: null, dueOdo: null, dueDate: null };
 
       let kmLeft = null;
       let daysLeft = null;
+      let dueOdo = null;
+      let dueDate = null;
       let progress = 0;
       let soon = false;
       if (p.km && isNum(last.odo) && isNum(odo)) {
-        kmLeft = last.odo + p.km - odo;
+        dueOdo = last.odo + p.km;
+        kmLeft = dueOdo - odo;
         progress = Math.max(progress, 1 - kmLeft / p.km);
         soon ||= kmLeft <= Math.min(500, p.km * 0.2);
       }
       if (p.months) {
-        const due = addMonths(last.date, p.months);
-        daysLeft = daysBetween(today, due);
-        progress = Math.max(progress, 1 - daysLeft / daysBetween(last.date, due));
+        dueDate = addMonths(last.date, p.months);
+        daysLeft = daysBetween(today, dueDate);
+        progress = Math.max(progress, 1 - daysLeft / daysBetween(last.date, dueDate));
         soon ||= daysLeft <= 14;
       }
       const over = (kmLeft !== null && kmLeft <= 0) || (daysLeft !== null && daysLeft <= 0);
       return {
-        ...p, last, kmLeft, daysLeft,
+        ...p, last, kmLeft, daysLeft, dueOdo, dueDate,
         progress: Math.min(1, Math.max(0, progress)),
         state: over ? 'over' : soon ? 'soon' : 'ok',
       };

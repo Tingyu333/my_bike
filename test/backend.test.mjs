@@ -66,3 +66,9 @@ test('中油牌價：解析正確，看不懂就報錯而不是給假價格', ()
   const bad = ready({ fetchText: () => '<html>維護中</html>' });
   assert.equal(bad.post({ action: 'prices' }).ok, false);
 });
+
+test('預設保養項目的名稱不含分隔符號，存取後不會被拆開', () => {
+  const items = DEFAULT_PLAN.map((p) => p.item);
+  const rec = { id: 's1', date: '2026-12-01', odo: 12000, items, cost: 0, shop: '', note: '' };
+  assert.deepEqual(ready().post({ action: 'sync', ops: [put('service', rec)] }).data.service[0].items, items);
+});

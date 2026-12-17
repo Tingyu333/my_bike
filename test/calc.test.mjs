@@ -58,3 +58,12 @@ test('每月花費涵蓋跨年', () => {
   const months = calc.monthlySpend([fill('a', 1, 1, true, '2025-12-30')], [did('2026-01-02', 2)], '2026-01-31', 2);
   assert.deepEqual(months, [{ key: '2025-12', fuel: 100, service: 0 }, { key: '2026-01', fuel: 0, service: 300 }]);
 });
+
+test('保養狀態帶有到期里程和日期', () => {
+  const row = calc.serviceStatus([oil], [did('2026-12-01', 65000)], 65300, '2026-12-17')[0];
+  assert.deepEqual([row.dueOdo, row.dueDate, row.kmLeft], [66000, '2027-03-01', 700]);
+});
+
+test('輸入的里程可以有逗號，負數和文字不算', () => {
+  assert.deepEqual(['65,300', ' 12.5 ', '', '-1', 'abc'].map(calc.toNum), [65300, 12.5, null, null, null]);
+});

@@ -2,6 +2,7 @@
 import { computed, ref } from 'vue';
 import Icon from '../components/Icon.vue';
 import { store } from '../lib/store.js';
+import { ODO_ITEM } from '../lib/defaults.js';
 import { byNewest, fuelEconomy } from '../lib/calc.js';
 import { money, num } from '../lib/format.js';
 
@@ -15,8 +16,11 @@ const kmpl = computed(() => new Map(fuelEconomy(store.fuel).segments.map((s) => 
 const months = computed(() => {
   const rows = [
     ...store.fuel.map((r) => ({ ...r, kind: 'fuel', spent: r.amount || 0, raw: r })),
-    ...store.service.map((r) => ({ ...r, kind: 'service', spent: r.cost || 0, raw: r })),
-  ].filter((r) => filter.value === 'all' || r.kind === filter.value).sort(byNewest);
+    ...store.service.map((r) => ({
+      ...r, kind: 'service', spent: r.cost || 0, raw: r,
+      odoOnly: r.items.length === 1 && r.items[0] === ODO_ITEM,
+    })),
+  ].filter((r) => filter.value === 'all' || (r.kind === filter.value && !r.odoOnly)).sort(byNewest);
 
   const groups = new Map();
   for (const r of rows) {
@@ -53,14 +57,14 @@ function detail(r) {
         <li v-for="r in g.rows" :key="r.id">
           <button class="rec" @click="$emit('edit', r.kind, r.raw)">
             <span class="day num">{{ Number(r.date.slice(8)) }}</span>
-            <Icon :name="r.kind" :class="r.kind" />
+            <Icon :name="r.odoOnly ? 'odo' : r.kind" :class="r.odoOnly ? 'odo' : r.kind" />
             <span class="main">
               <span class="title">{{ r.kind === 'fuel' ? '加油' : r.items.join('、') }}</span>
               <span class="sub">{{ num(r.odo) }} km{{ r.kind === 'fuel' ? `，${num(r.liters, 2)} L` : '' }}</span>
               <span v-if="detail(r)" class="sub">{{ detail(r) }}</span>
             </span>
             <span class="side">
-              <span class="num cost">{{ money(r.spent) }}</span>
+              <span v-if="!r.odoOnly" class="num cost">{{ money(r.spent) }}</span>
               <span v-if="kmpl.has(r.id)" class="sub">{{ num(kmpl.get(r.id), 1) }} km/L</span>
             </span>
           </button>
@@ -81,6 +85,7 @@ li + li { border-top: 1px solid var(--line); }
 .day { width: 24px; font-size: 20px; line-height: 24px; text-align: right; }
 .rec svg { flex: none; }
 svg.fuel { color: var(--accent); }
+svg.odo { color: var(--ink-2); }
 svg.service { color: var(--service); }
 .main { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .main > span, .side > span { display: block; }

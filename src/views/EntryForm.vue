@@ -2,8 +2,8 @@
 import { computed, nextTick, onMounted, reactive, ref, watch } from 'vue';
 import SheetDialog from '../components/SheetDialog.vue';
 import { newId, remove, save, store } from '../lib/store.js';
-import { fuelEconomy } from '../lib/calc.js';
-import { EXTRA_ITEMS, GRADES } from '../lib/defaults.js';
+import { fuelEconomy, toNum } from '../lib/calc.js';
+import { EXTRA_ITEMS, GRADES, ODO_ITEM } from '../lib/defaults.js';
 import { num, shortDate } from '../lib/format.js';
 
 const props = defineProps({
@@ -27,12 +27,6 @@ const form = reactive({
   ...props.preset,
   ...JSON.parse(JSON.stringify(props.record ?? {})),
 });
-
-// 輸入框清空時是空字串；允許手打的千分位逗號
-const toNum = (v) => {
-  const s = String(v ?? '').replace(/,/g, '').trim();
-  return s === '' || !Number.isFinite(Number(s)) || Number(s) < 0 ? null : Number(s);
-};
 
 const others = computed(() =>
   [...store.fuel, ...store.service].filter((r) => r.id !== id && r.odo !== null));
@@ -86,7 +80,7 @@ const odoHint = computed(() => {
 
 /* 保養項目 */
 const itemChoices = computed(() => {
-  const used = store.service.flatMap((s) => s.items);
+  const used = store.service.flatMap((s) => s.items).filter((i) => i !== ODO_ITEM);
   return [...new Set([...store.plan.map((p) => p.item).filter(Boolean), ...EXTRA_ITEMS, ...used, ...form.items])];
 });
 const custom = ref('');

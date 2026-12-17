@@ -5,13 +5,16 @@ import HomeView from './views/HomeView.vue';
 import RecordsView from './views/RecordsView.vue';
 import StatsView from './views/StatsView.vue';
 import EntryForm from './views/EntryForm.vue';
+import OdoForm from './views/OdoForm.vue';
 import SettingsForm from './views/SettingsForm.vue';
 import { startSync } from './lib/store.js';
 import { localDate } from './lib/calc.js';
+import { ODO_ITEM } from './lib/defaults.js';
 
 const tabs = [['home', '首頁'], ['list', '紀錄'], ['stats', '統計']];
 const tab = ref('home');
 const entry = ref(null); // { kind, record?, preset? }
+const odo = ref(null); // { record? }
 const settings = ref(false);
 const toast = ref(null);
 const today = ref(localDate());
@@ -24,8 +27,20 @@ function add(kind = 'fuel', preset = null) {
   entry.value = { kind, preset };
 }
 
+function edit(kind, record) {
+  today.value = localDate();
+  if (kind === 'service' && record.items.length === 1 && record.items[0] === ODO_ITEM) odo.value = { record };
+  else entry.value = { kind, record };
+}
+
+function changeOdo() {
+  today.value = localDate();
+  odo.value = {};
+}
+
 function done(message) {
   entry.value = null;
+  odo.value = null;
   toast.value = message;
   clearTimeout(timer);
   timer = setTimeout(() => { toast.value = null; }, message.undo ? 6000 : 3000);
@@ -44,8 +59,8 @@ onMounted(() => {
 
 <template>
   <main>
-    <HomeView v-if="tab === 'home'" :today="today" @add="add" @settings="settings = true" />
-    <RecordsView v-else-if="tab === 'list'" @edit="(kind, record) => (entry = { kind, record })" />
+    <HomeView v-if="tab === 'home'" :today="today" @add="add" @odo="changeOdo" @settings="settings = true" />
+    <RecordsView v-else-if="tab === 'list'" @edit="edit" />
     <StatsView v-else :today="today" />
   </main>
 
@@ -65,6 +80,7 @@ onMounted(() => {
   </nav>
 
   <EntryForm v-if="entry" v-bind="entry" :today="today" @close="entry = null" @done="done" />
+  <OdoForm v-if="odo" v-bind="odo" :today="today" @close="odo = null" @done="done" />
   <SettingsForm v-if="settings" @close="settings = false" />
 </template>
 

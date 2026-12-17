@@ -28,7 +28,8 @@ async function submit() {
 const saveBike = (patch) => save('bike', { ...store.bike, ...patch });
 
 function savePlan(row, key, value) {
-  const text = value.trim();
+  // 頓號和逗號是項目之間的分隔符號，名稱裡不能有
+  const text = value.trim().replace(/\s*[、,，]\s*/g, '／');
   if (key === 'item') {
     if (!text || text === row.item) return;
     save('plan', { ...row, item: text });
@@ -92,7 +93,7 @@ function addPlan() {
 
       <section>
         <h2>保養週期</h2>
-        <p class="sub">預設值是一般速克達的常見間隔，請照你的車主手冊調整。里程和時間以先到的為準，用不到的留空。</p>
+        <p class="sub">里程和時間以先到的為準，用不到的留空。</p>
         <ul>
           <li v-for="row in store.plan" :key="row.id">
             <input class="input name" :value="row.item" aria-label="項目名稱" autocomplete="off"
