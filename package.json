@@ -1,15 +1,17 @@
 {
-  "name": "my-scooter-tracker",
+  "name": "my-bike",
   "private": true,
-  "version": "1.0.0",
+  "version": "2.0.0",
   "type": "module",
   "scripts": {
     "dev": "vite",
     "build": "vite build",
-    "preview": "vite preview"
+    "preview": "vite preview",
+    "test": "node --test test/*.test.mjs",
+    "backend": "node test/dev-backend.mjs"
   },
   "dependencies": {
-    "chart.js": "^4.4.1",
+    "@fontsource/barlow-semi-condensed": "^5.3.1",
     "vue": "^3.4.19"
   },
   "devDependencies": {

@@ -1,50 +1,41 @@
-# Google Apps Script 部署說明
+# 後端部署步驟
 
-本專案使用 Google Sheets 作為資料庫，Google Apps Script (GAS) 作為後端 API Web App。
+資料存在你自己的 Google 試算表，由 Apps Script 負責讀寫。大約十個步驟，只需要做一次，建議用電腦操作。
 
-## 步驟 1：建立 Google 試算表 (Google Sheets)
+## 1. 建立試算表並貼上程式
 
-1. 開啟 [Google Sheets](https://sheets.new) 建立一份新的試算表。
-2. 將試算表命名為 **機車保養與油耗紀錄**（或您喜愛的名稱）。
+1. 開一份新的試算表：<https://sheets.new>，取個名字，例如「機車紀錄」。
+2. 選單「擴充功能」→「Apps Script」。
+3. 刪掉編輯器裡原有的內容，貼上 [`Code.gs`](Code.gs) 的全部內容，然後存檔。
 
-## 步驟 2：建立 Apps Script
+## 2. 初始化
 
-1. 在試算表上方選單，點選 **「擴充功能」 (Extensions) -> 「Apps Script」**。
-2. 進入 Apps Script 編輯器後，刪除原本預設的 `myFunction` 程式碼。
-3. 將本專案 `gas/Code.gs` 的完整程式碼複製並貼上到 Apps Script 編輯器中。
-4. 點選儲存圖示 (💾) 或按下 `Ctrl + S` / `Cmd + S`。
+1. 編輯器上方的函式選單選 `setup`，按「執行」。
+2. 第一次會要求授權。出現「Google 尚未驗證這個應用程式」時，點「進階」→「前往…」→「允許」。這是你自己的程式，所以沒有經過 Google 審核。
+3. 執行完後，下方的執行紀錄會顯示**連線密碼**，先複製起來。
 
-## 步驟 3：初始化試算表與設定 API Token
+試算表會多出「加油」「保養」「保養週期」「車輛」四個分頁。之後想再看密碼，重新整理試算表，從選單「機車紀錄」→「顯示連線密碼」。
 
-1. 在 Apps Script 編輯器上方，將執行函式選單切換至 `setupSpreadsheet`。
-2. 點選 **「執行」 (Run)**。
-3. 第一次執行時，系統會要求給予權限：
-   - 點選「查看權限 (Review Permissions)」。
-   - 選擇您的 Google 帳號。
-   - 點選「進階 (Advanced)」 -> 點選「前往 (不安全) Go to ... (unsafe)」。
-   - 點選「允許 (Allow)」。
-4. 執行成功後，回到 Google Sheets 即可看到自動產生的 3 個 Sheet：
-   - `Vehicles` (車輛)
-   - `MaintenanceRecords` (保養紀錄)
-   - `FuelLogs` (加油紀錄)
-5. 預設的 API Token 為 `my-scooter-secret-token`。您可以在 `setupSpreadsheet()` 程式碼中修改，或者部署後透過前端設定頁面變更。
+## 3. 部署
 
-## 步驟 4：部署為 Web App
+1. 編輯器右上角「部署」→「新增部署作業」。
+2. 齒輪選「網頁應用程式」。
+3. 「執行身分」選**我**，「誰可以存取」選**所有人**。
+4. 按「部署」，複製 `/exec` 結尾的網址。
 
-1. 點選右上角的 **「部署」 (Deploy) -> 「新增部署」 (New deployment)**。
-2. 點選左側齒輪圖示，選擇 **「Web 應用程式」 (Web app)**。
-3. 填寫與選擇以下參數：
-   - **說明 (Description)**: `Scooter Maintenance API v1`
-   - **執行身分 (Execute as)**: `我` (Me - [YOUR_EMAIL])
-   - **誰有存取權 (Who has access)**: `所有人` (Anyone) *(⚠️ 務必選擇「所有人」，前端才能正常呼叫！)*
-4. 點選 **「部署」 (Deploy)**。
-5. 複製產生的 **Web 應用程式 URL (Web App URL)**，格式如：
-   `https://script.google.com/macros/s/AKfycb.../exec`
+選「所有人」是因為 app 呼叫時不會登入 Google。每次讀寫都會檢查連線密碼，只知道網址看不到資料。
 
-## 步驟 5：於前端設定
+## 4. 在手機連接
 
-1. 開啟本工具網頁，切換至 **「設定 (Settings)」** 頁面。
-2. 填入剛才複製的 **Web App URL**。
-3. 填入 **API Secret Token**（預設為 `my-scooter-secret-token`）。
-4. 點選 **「測試連線 (Ping API)」** 測試，成功連線後點選 **「儲存設定」**。
-5. 開啟雲端同步模式，您的所有保養與油耗紀錄即會自動同步至您的 Google Sheets！
+1. 用手機開啟 app，按右上角的設定圖示。
+2. 貼上網址和連線密碼，按「連接」。
+
+iPhone 請先用 Safari 的「分享」→「加入主畫面」，再從主畫面打開並設定。Safari 和主畫面 app 的資料是分開存的。
+
+## 之後更新程式
+
+貼上新的 `Code.gs` 之後，要到「部署」→「管理部署作業」→ 鉛筆圖示 →「版本」選「新版本」→「部署」，網址才會維持不變。只存檔不會生效。
+
+## 可以直接改試算表嗎？
+
+可以。新增、修改、刪除列都行，app 下次打開就會更新。也可以調換欄位順序或自己多加欄位，但不要改動原有的欄位標題和 `id` 欄的內容。新增列時 `id` 留空，程式會自動補上。

@@ -1,311 +1,298 @@
 /**
- * 機車保養/保修紀錄工具 - Google Apps Script 後端
- * 
- * 部署說明：
- * 1. 在 Google Sheets 中點選「擴充功能」->「Apps Script」
- * 2. 將此 Code.gs 複製貼上至 Apps Script 編輯器中
- * 3. 在選單選擇並執行 `setupSpreadsheet()` 初始化試算表結構與 Secret Token
- * 4. 點選「部署」->「新增部署」-> 選擇「Web 應用程式」
- * 5. 設定：
- *    - 執行身分：我 (Me)
- *    - 誰有存取權：所有人 (Anyone)
- * 6. 部署後複製 Web App URL，並在前端設定頁面輸入此 URL 與您的 Token。
+ * 機車紀錄 - Google Apps Script 後端
+ *
+ * 部署步驟請看同資料夾的 README.md。
+ *
+ * 前端只用一個動作「sync」：把手機上還沒上傳的異動一次送來，
+ * 寫進試算表後，再把整份資料回傳。每筆資料的 id 由前端產生，
+ * 所以同一筆異動重送幾次，結果都一樣，不會出現重複紀錄。
  */
 
-// 取得或初始化 Script Property 中的 Secret Token
-function getApiToken() {
-  var props = PropertiesService.getScriptProperties();
-  var token = props.getProperty('API_TOKEN');
-  if (!token) {
-    token = 'my-scooter-secret-token';
-    props.setProperty('API_TOKEN', token);
+// 欄位：[程式用的名稱, 試算表標題, 型別]
+var TABLES = {
+  fuel: {
+    sheet: '加油',
+    columns: [
+      ['id', 'id', 'text'],
+      ['date', '日期', 'date'],
+      ['odo', '里程', 'number'],
+      ['amount', '金額', 'number'],
+      ['liters', '公升', 'number'],
+      ['grade', '油種', 'text'],
+      ['full', '加滿', 'bool'],
+      ['note', '備註', 'text']
+    ]
+  },
+  service: {
+    sheet: '保養',
+    columns: [
+      ['id', 'id', 'text'],
+      ['date', '日期', 'date'],
+      ['odo', '里程', 'number'],
+      ['items', '項目', 'list'],
+      ['cost', '金額', 'number'],
+      ['shop', '店家', 'text'],
+      ['note', '備註', 'text']
+    ]
+  },
+  plan: {
+    sheet: '保養週期',
+    columns: [
+      ['id', 'id', 'text'],
+      ['item', '項目', 'text'],
+      ['km', '每幾公里', 'number'],
+      ['months', '每幾個月', 'number']
+    ],
+    // 要跟前端 src/lib/defaults.js 的 DEFAULT_PLAN 一致
+    seed: [
+      ['oil', '機油', 1000, 3],
+      ['gear', '齒輪油', 2000, 6],
+      ['airfilter', '空氣濾芯', 5000, ''],
+      ['plug', '火星塞', 10000, ''],
+      ['belt', '傳動皮帶', 20000, ''],
+      ['brakefluid', '煞車油', '', 24],
+      ['battery', '電瓶', '', 24]
+    ]
+  },
+  bike: {
+    sheet: '車輛',
+    columns: [
+      ['id', 'id', 'text'],
+      ['name', '名稱', 'text'],
+      ['grade', '常用油種', 'text']
+    ]
   }
+};
+
+var CPC_URL = 'https://vipmbr.cpc.com.tw/CPCSTN/ListPriceWebService.asmx/getCPCMainProdListPrice_XML';
+
+/* ---------- 試算表選單 ---------- */
+
+function onOpen() {
+  SpreadsheetApp.getUi()
+    .createMenu('機車紀錄')
+    .addItem('顯示連線密碼', 'showToken')
+    .addItem('換一組新密碼', 'resetToken')
+    .addToUi();
+}
+
+/** 第一次使用時執行：建立分頁，並產生連線密碼 */
+function setup() {
+  Object.keys(TABLES).forEach(function (name) { getSheet_(name); });
+  var token = getToken_() || createToken_();
+  Logger.log('連線密碼：' + token);
+}
+
+function showToken() {
+  var token = getToken_() || createToken_();
+  SpreadsheetApp.getUi().alert('連線密碼', token, SpreadsheetApp.getUi().ButtonSet.OK);
+}
+
+function resetToken() {
+  var ui = SpreadsheetApp.getUi();
+  var answer = ui.alert('換一組新密碼？', '手機上的 app 要重新輸入新密碼才能同步。', ui.ButtonSet.OK_CANCEL);
+  if (answer !== ui.Button.OK) return;
+  createToken_();
+  showToken();
+}
+
+function getToken_() {
+  return PropertiesService.getScriptProperties().getProperty('TOKEN');
+}
+
+function createToken_() {
+  var token = Utilities.getUuid().replace(/-/g, '').slice(0, 20);
+  PropertiesService.getScriptProperties().setProperty('TOKEN', token);
   return token;
 }
 
-/**
- * 自動初始化 Spreadsheet 結構與 API Token
- */
-function setupSpreadsheet() {
-  var ss = SpreadsheetApp.getActiveSpreadsheet();
-  
-  var props = PropertiesService.getScriptProperties();
-  if (!props.getProperty('API_TOKEN')) {
-    props.setProperty('API_TOKEN', 'my-scooter-secret-token');
-    Logger.log('已設定預設 API_TOKEN 為: my-scooter-secret-token');
-  }
+/* ---------- Web App 入口 ---------- */
 
-  var vSheet = ss.getSheetByName('Vehicles');
-  if (!vSheet) {
-    vSheet = ss.insertSheet('Vehicles');
-    vSheet.appendRow(['id', 'name', 'plate', 'purchase_date', 'note']);
-    vSheet.appendRow([
-      'v1',
-      '勁戰 6 代 (Cygnus Gryphus)',
-      'ABC-1234',
-      '2022-05-15',
-      '日常通勤用'
-    ]);
-  }
-
-  var mSheet = ss.getSheetByName('MaintenanceRecords');
-  if (!mSheet) {
-    mSheet = ss.insertSheet('MaintenanceRecords');
-    mSheet.appendRow([
-      'id', 'vehicle_id', 'date', 'mileage', 'item', 
-      'cost', 'shop', 'next_mileage', 'next_date', 'note', 'receipt_url'
-    ]);
-    mSheet.appendRow([
-      'm1', 'v1', '2024-01-10', 5000, '機油',
-      450, '順達機車行', 6000, '2024-04-10', '更換全合成機油 10W40', ''
-    ]);
-  }
-
-  var fSheet = ss.getSheetByName('FuelLogs');
-  if (!fSheet) {
-    fSheet = ss.insertSheet('FuelLogs');
-    fSheet.appendRow(['id', 'vehicle_id', 'date', 'mileage', 'liters', 'cost']);
-    fSheet.appendRow(['f1', 'v1', '2024-01-05', 4850, 5.2, 160]);
-    fSheet.appendRow(['f2', 'v1', '2024-01-15', 5080, 5.5, 170]);
-  }
-
-  var defaultSheet = ss.getSheetByName('工作表1') || ss.getSheetByName('Sheet1');
-  if (defaultSheet && ss.getSheets().length > 1) {
-    try {
-      ss.deleteSheet(defaultSheet);
-    } catch(e) {}
-  }
-
-  Logger.log('Spreadsheet 初始化完畢！');
+// 直接用瀏覽器打開網址時，只回報狀態，不透露任何資料
+function doGet() {
+  return json_({ ok: true, message: '機車紀錄後端運作中' });
 }
 
-/**
- * 抓取台灣中油 (CPC) 官方即時浮動油價 OpenData
- */
-function fetchCpcOfficialPrices() {
-  try {
-    var url = 'https://vipmember.cpc.com.tw/OpenData/ListPriceVIP.aspx';
-    var response = UrlFetchApp.fetch(url, { muteHttpExceptions: true });
-    var xmlText = response.getContentText();
-
-    // 預設參考牌價（備用）
-    var prices = {
-      '92': 29.5,
-      '95': 31.0,
-      '98': 33.0,
-      'diesel': 27.0,
-      'updated_at': Utilities.formatDate(new Date(), Session.getScriptTimeZone(), 'yyyy-MM-dd HH:mm')
-    };
-
-    // 解析中油 XML 牌價
-    var matches92 = xmlText.match(/<產品名稱>92無鉛汽油<\/產品名稱>[\s\S]*?<參考牌價>([\d\.]+)<\/參考牌價>/);
-    if (matches92 && matches92[1]) prices['92'] = parseFloat(matches92[1]);
-
-    var matches95 = xmlText.match(/<產品名稱>95無鉛汽油<\/產品名稱>[\s\S]*?<參考牌價>([\d\.]+)<\/參考牌價>/);
-    if (matches95 && matches95[1]) prices['95'] = parseFloat(matches95[1]);
-
-    var matches98 = xmlText.match(/<產品名稱>98無鉛汽油<\/產品名稱>[\s\S]*?<參考牌價>([\d\.]+)<\/參考牌價>/);
-    if (matches98 && matches98[1]) prices['98'] = parseFloat(matches98[1]);
-
-    return prices;
-  } catch (err) {
-    return {
-      '92': 29.5,
-      '95': 31.0,
-      '98': 33.0,
-      'error': err.toString()
-    };
-  }
-}
-
-/**
- * 處理 GET 請求
- */
-function doGet(e) {
-  try {
-    var params = e.parameter || {};
-    var action = params.action || 'ping';
-
-    if (action === 'ping') {
-      return jsonResponse({ success: true, message: 'Scooter Maintenance API is running!' });
-    }
-
-    if (action === 'cpcPrices') {
-      var prices = fetchCpcOfficialPrices();
-      return jsonResponse({ success: true, data: prices });
-    }
-
-    if (action === 'list') {
-      var sheetName = params.sheet;
-      if (!sheetName || ['Vehicles', 'MaintenanceRecords', 'FuelLogs'].indexOf(sheetName) === -1) {
-        return jsonResponse({ success: false, error: 'Invalid sheet specified' });
-      }
-
-      var data = getSheetData(sheetName);
-      return jsonResponse({ success: true, data: data });
-    }
-
-    return jsonResponse({ success: false, error: 'Unknown action' });
-  } catch (err) {
-    return jsonResponse({ success: false, error: err.toString() });
-  }
-}
-
-/**
- * 處理 POST 請求 (Create, Update, Delete)
- */
 function doPost(e) {
   try {
-    var contents = {};
-    if (e.postData && e.postData.contents) {
-      contents = JSON.parse(e.postData.contents);
-    }
+    var body = JSON.parse(e.postData.contents);
+    var token = getToken_();
+    if (!token) return fail_('not_ready', '後端還沒初始化，請先在 Apps Script 執行 setup');
+    if (body.token !== token) return fail_('unauthorized', '連線密碼不正確');
 
-    var clientToken = contents.token || (e.parameter && e.parameter.token);
-    var validToken = getApiToken();
-
-    if (!clientToken || clientToken !== validToken) {
-      return jsonResponse({ success: false, error: 'Unauthorized: Invalid token' });
-    }
-
-    var action = contents.action;
-    var sheetName = contents.sheet;
-    var payload = contents.payload;
-
-    if (!sheetName || ['Vehicles', 'MaintenanceRecords', 'FuelLogs'].indexOf(sheetName) === -1) {
-      return jsonResponse({ success: false, error: 'Invalid sheet specified' });
-    }
-
-    if (action === 'create') {
-      var newRecord = createRecord(sheetName, payload);
-      return jsonResponse({ success: true, data: newRecord });
-    } else if (action === 'update') {
-      var updatedRecord = updateRecord(sheetName, payload);
-      return jsonResponse({ success: true, data: updatedRecord });
-    } else if (action === 'delete') {
-      var id = payload ? payload.id : contents.id;
-      deleteRecord(sheetName, id);
-      return jsonResponse({ success: true, data: { id: id } });
-    }
-
-    return jsonResponse({ success: false, error: 'Invalid POST action' });
+    if (body.action === 'sync') return json_({ ok: true, data: sync_(body.ops || []) });
+    if (body.action === 'prices') return json_({ ok: true, data: getPrices_() });
+    return fail_('bad_request', '不認得的動作：' + body.action);
   } catch (err) {
-    return jsonResponse({ success: false, error: err.toString() });
+    return fail_('error', String(err && err.message || err));
   }
 }
 
-function jsonResponse(obj) {
-  return ContentService
-    .createTextOutput(JSON.stringify(obj))
+function json_(obj) {
+  return ContentService.createTextOutput(JSON.stringify(obj))
     .setMimeType(ContentService.MimeType.JSON);
 }
 
-function getSheetData(sheetName) {
-  var ss = SpreadsheetApp.getActiveSpreadsheet();
-  var sheet = ss.getSheetByName(sheetName);
-  if (!sheet) return [];
-
-  var values = sheet.getDataRange().getValues();
-  if (values.length <= 1) return [];
-
-  var headers = values[0];
-  var result = [];
-
-  for (var i = 1; i < values.length; i++) {
-    var row = values[i];
-    var item = {};
-    var isEmptyRow = true;
-
-    for (var j = 0; j < headers.length; j++) {
-      var key = headers[j];
-      var val = row[j];
-      if (val instanceof Date) {
-        val = Utilities.formatDate(val, Session.getScriptTimeZone(), 'yyyy-MM-dd');
-      }
-      item[key] = val;
-      if (val !== '' && val !== null && val !== undefined) {
-        isEmptyRow = false;
-      }
-    }
-    if (!isEmptyRow) {
-      result.push(item);
-    }
-  }
-
-  return result;
+function fail_(code, message) {
+  return json_({ ok: false, code: code, error: message });
 }
 
-function createRecord(sheetName, payload) {
-  var ss = SpreadsheetApp.getActiveSpreadsheet();
-  var sheet = ss.getSheetByName(sheetName);
-  if (!sheet) throw new Error('Sheet ' + sheetName + ' does not exist');
+/* ---------- 同步 ---------- */
 
-  var headers = sheet.getRange(1, 1, 1, sheet.getLastColumn()).getValues()[0];
-  
-  if (!payload.id) {
-    payload.id = sheetName.charAt(0).toLowerCase() + '_' + new Date().getTime();
+/** ops: [{ table, type: 'put' | 'delete', record }] */
+function sync_(ops) {
+  var lock = LockService.getScriptLock();
+  lock.waitLock(20000);
+  try {
+    ops.forEach(function (op) {
+      if (!Object.prototype.hasOwnProperty.call(TABLES, op.table)) throw new Error('不認得的資料表：' + op.table);
+      if (!op.record || !op.record.id) throw new Error('紀錄缺少 id');
+      if (op.type === 'put') putRecord_(op.table, op.record);
+      else if (op.type === 'delete') deleteRecord_(op.table, op.record.id);
+      else throw new Error('不認得的異動：' + op.type);
+    });
+    var data = {};
+    Object.keys(TABLES).forEach(function (name) { data[name] = readTable_(name); });
+    return data;
+  } finally {
+    SpreadsheetApp.flush();
+    lock.releaseLock();
   }
-
-  var row = [];
-  for (var i = 0; i < headers.length; i++) {
-    var key = headers[i];
-    var val = payload[key] !== undefined ? payload[key] : '';
-    row.push(val);
-  }
-
-  sheet.appendRow(row);
-  return payload;
 }
 
-function updateRecord(sheetName, payload) {
-  if (!payload.id) throw new Error('Record id is required for update');
-
+function getSheet_(name) {
+  var table = TABLES[name];
   var ss = SpreadsheetApp.getActiveSpreadsheet();
-  var sheet = ss.getSheetByName(sheetName);
-  var values = sheet.getDataRange().getValues();
-  var headers = values[0];
+  var sheet = ss.getSheetByName(table.sheet);
+  if (sheet) return sheet;
 
-  var idColIdx = headers.indexOf('id');
-  if (idColIdx === -1) throw new Error('id column missing in sheet');
-
-  var targetRowIdx = -1;
-  for (var i = 1; i < values.length; i++) {
-    if (String(values[i][idColIdx]) === String(payload.id)) {
-      targetRowIdx = i + 1;
-      break;
-    }
-  }
-
-  if (targetRowIdx === -1) throw new Error('Record with id ' + payload.id + ' not found');
-
-  var updatedRow = [];
-  for (var j = 0; j < headers.length; j++) {
-    var key = headers[j];
-    var val = payload[key] !== undefined ? payload[key] : values[targetRowIdx - 1][j];
-    updatedRow.push(val);
-  }
-
-  sheet.getRange(targetRowIdx, 1, 1, headers.length).setValues([updatedRow]);
-  return payload;
+  sheet = ss.insertSheet(table.sheet);
+  var titles = table.columns.map(function (c) { return c[1]; });
+  sheet.getRange(1, 1, 1, titles.length).setValues([titles]).setFontWeight('bold');
+  sheet.setFrozenRows(1);
+  (table.seed || []).forEach(function (row) {
+    var record = {};
+    table.columns.forEach(function (c, i) { record[c[0]] = row[i]; });
+    writeRow_(sheet, name, sheet.getLastRow() + 1, record);
+  });
+  return sheet;
 }
 
-function deleteRecord(sheetName, id) {
-  if (!id) throw new Error('Record id is required for delete');
+/** 用標題找欄位，所以在試算表裡調換欄位順序、或自己多加欄位都沒關係 */
+function columnMap_(sheet, name) {
+  var titles = sheet.getRange(1, 1, 1, sheet.getLastColumn()).getValues()[0];
+  return TABLES[name].columns.map(function (c) {
+    var index = titles.indexOf(c[1]);
+    if (index === -1) throw new Error('「' + TABLES[name].sheet + '」分頁找不到「' + c[1] + '」欄位');
+    return { key: c[0], type: c[2], index: index };
+  });
+}
 
-  var ss = SpreadsheetApp.getActiveSpreadsheet();
-  var sheet = ss.getSheetByName(sheetName);
-  var values = sheet.getDataRange().getValues();
-  var headers = values[0];
+function readTable_(name) {
+  var sheet = getSheet_(name);
+  var columns = columnMap_(sheet, name);
+  var zone = SpreadsheetApp.getActiveSpreadsheet().getSpreadsheetTimeZone();
+  var idColumn = columns[0].index;
+  var records = [];
 
-  var idColIdx = headers.indexOf('id');
-  if (idColIdx === -1) throw new Error('id column missing in sheet');
-
-  for (var i = 1; i < values.length; i++) {
-    if (String(values[i][idColIdx]) === String(id)) {
-      sheet.deleteRow(i + 1);
-      return true;
+  sheet.getDataRange().getValues().forEach(function (row, i) {
+    if (i === 0) return;
+    var hasData = columns.some(function (c) { return c.key !== 'id' && row[c.index] !== ''; });
+    if (!hasData) return;
+    // 直接在試算表手動新增的列沒有 id，這裡補上
+    if (row[idColumn] === '') {
+      row[idColumn] = Utilities.getUuid();
+      sheet.getRange(i + 1, idColumn + 1).setValue(row[idColumn]);
     }
-  }
+    var record = {};
+    columns.forEach(function (c) { record[c.key] = fromCell_(row[c.index], c.type, zone); });
+    records.push(record);
+  });
+  return records;
+}
 
-  throw new Error('Record with id ' + id + ' not found');
+function findRow_(sheet, name, id) {
+  var last = sheet.getLastRow();
+  if (last < 2) return -1;
+  var idColumn = columnMap_(sheet, name)[0].index + 1;
+  var ids = sheet.getRange(2, idColumn, last - 1, 1).getValues();
+  for (var i = 0; i < ids.length; i++) {
+    if (String(ids[i][0]) === String(id)) return i + 2;
+  }
+  return -1;
+}
+
+function putRecord_(name, record) {
+  var sheet = getSheet_(name);
+  var row = findRow_(sheet, name, record.id);
+  writeRow_(sheet, name, row === -1 ? sheet.getLastRow() + 1 : row, record);
+}
+
+function deleteRecord_(name, id) {
+  var sheet = getSheet_(name);
+  var row = findRow_(sheet, name, id);
+  if (row !== -1) sheet.deleteRow(row);
+}
+
+function writeRow_(sheet, name, row, record) {
+  if (row > sheet.getMaxRows()) sheet.insertRowsAfter(sheet.getMaxRows(), 50);
+  columnMap_(sheet, name).forEach(function (c) {
+    var cell = sheet.getRange(row, c.index + 1);
+    // 文字欄位固定成純文字，避免「1-2」這類備註被試算表轉成日期
+    if (c.type === 'text' || c.type === 'list') cell.setNumberFormat('@');
+    if (c.type === 'date') cell.setNumberFormat('yyyy-mm-dd');
+    cell.setValue(toCell_(record[c.key], c.type));
+  });
+}
+
+function toCell_(value, type) {
+  if (value === undefined || value === null || value === '') return type === 'bool' ? false : '';
+  if (type === 'number') return Number(value);
+  if (type === 'bool') return value === true;
+  var text = type === 'list' ? [].concat(value).join('、') : String(value);
+  // 「=」開頭會被當成公式，前面加單引號變成一般文字
+  return text.charAt(0) === '=' ? "'" + text : text;
+}
+
+function fromCell_(value, type, zone) {
+  if (type === 'date') {
+    return value instanceof Date
+      ? Utilities.formatDate(value, zone, 'yyyy-MM-dd')
+      : String(value).replace(/\//g, '-');
+  }
+  if (type === 'number') return value === '' || isNaN(Number(value)) ? null : Number(value);
+  if (type === 'bool') return value === true || String(value).toUpperCase() === 'TRUE';
+  if (type === 'list') {
+    return String(value).split(/[、,，]/).map(function (s) { return s.trim(); }).filter(String);
+  }
+  return String(value);
+}
+
+/* ---------- 中油牌價 ---------- */
+
+function getPrices_() {
+  var cache = CacheService.getScriptCache();
+  var cached = cache.get('prices');
+  if (cached) return JSON.parse(cached);
+
+  var response = UrlFetchApp.fetch(CPC_URL, { muteHttpExceptions: true });
+  if (response.getResponseCode() !== 200) throw new Error('中油網站回應 ' + response.getResponseCode());
+  var prices = parsePrices_(response.getContentText('UTF-8'));
+  cache.put('prices', JSON.stringify(prices), 3 * 60 * 60);
+  return prices;
+}
+
+/** 回傳 { '92': 31.2, '95': 32.7, '98': 34.7, date: '2026-12-14' }；解析不到就報錯，不給假的價格 */
+function parsePrices_(xml) {
+  var prices = {};
+  xml.split('<Table>').forEach(function (block) {
+    var grade = block.match(/<產品名稱>\s*(92|95|98)無鉛汽油\s*<\/產品名稱>/);
+    var price = block.match(/<參考牌價_金額>\s*([\d.]+)\s*</);
+    var date = block.match(/<牌價生效日期>\s*(\d{3})(\d{2})(\d{2})\s*</);
+    if (!grade || !price) return;
+    prices[grade[1]] = Number(price[1]);
+    if (date) prices.date = (Number(date[1]) + 1911) + '-' + date[2] + '-' + date[3];
+  });
+  if (!prices['92'] || !prices['95'] || !prices['98']) throw new Error('看不懂中油回傳的牌價');
+  return prices;
 }
