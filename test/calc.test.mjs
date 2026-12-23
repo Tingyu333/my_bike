@@ -67,3 +67,13 @@ test('保養狀態帶有到期里程和日期', () => {
 test('輸入的里程可以有逗號，負數和文字不算', () => {
   assert.deepEqual(['65,300', ' 12.5 ', '', '-1', 'abc'].map(calc.toNum), [65300, 12.5, null, null, null]);
 });
+
+test('排氣定檢依到期日倒數，不影響里程和花費', () => {
+  const rec = { id: 'inspection', date: '2027-01-31', odo: null, items: ['排氣定檢到期日'], cost: 0 };
+  const at = (today) => calc.inspectionStatus([rec], today);
+  assert.deepEqual([at('2026-12-17').daysLeft, at('2026-12-17').state], [45, 'ok']);
+  assert.equal(at('2027-01-01').state, 'soon');
+  assert.equal(at('2027-02-01').state, 'over');
+  assert.equal(calc.inspectionStatus([], '2026-12-17'), null);
+  assert.equal(calc.currentOdo([], [rec]), null);
+});

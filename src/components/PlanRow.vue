@@ -7,8 +7,11 @@ const props = defineProps({
   today: { type: String, required: true },
 });
 const label = { over: '該做了', soon: '快到了' };
-const from = computed(() =>
-  props.row.dueOdo !== null ? `${num(props.row.last.odo)} km` : shortDate(props.row.last.date, props.today));
+const from = computed(() => {
+  const { last, dueOdo } = props.row;
+  if (!last) return '每年一次';
+  return `上次 ${dueOdo !== null ? `${num(last.odo)} km` : shortDate(last.date, props.today)}`;
+});
 const to = computed(() => [
   props.row.dueOdo !== null && `${num(props.row.dueOdo)} km`,
   props.row.dueDate && shortDate(props.row.dueDate, props.today),
@@ -27,7 +30,7 @@ const to = computed(() => [
       <span class="driven" :style="{ width: `${row.progress * 100}%` }"></span>
       <span class="here" :style="{ left: `${row.progress * 100}%` }"></span>
     </span>
-    <span class="line ends"><span>上次 {{ from }}</span><span>{{ to }}</span></span>
+    <span class="line ends"><span>{{ from }}</span><span>{{ to }}</span></span>
   </button>
 </template>
 

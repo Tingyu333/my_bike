@@ -72,3 +72,8 @@ test('預設保養項目的名稱不含分隔符號，存取後不會被拆開',
   const rec = { id: 's1', date: '2026-12-01', odo: 12000, items, cost: 0, shop: '', note: '' };
   assert.deepEqual(ready().post({ action: 'sync', ops: [put('service', rec)] }).data.service[0].items, items);
 });
+
+test('沒有里程的定檢紀錄存取後不變', () => {
+  const rec = { id: 'inspection', date: '2027-01-31', odo: null, items: ['排氣定檢到期日'], cost: 0, shop: '', note: '' };
+  assert.deepEqual(ready().post({ action: 'sync', ops: [put('service', rec)] }).data.service, [rec]);
+});

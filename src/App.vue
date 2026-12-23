@@ -6,6 +6,7 @@ import RecordsView from './views/RecordsView.vue';
 import StatsView from './views/StatsView.vue';
 import EntryForm from './views/EntryForm.vue';
 import OdoForm from './views/OdoForm.vue';
+import InspectionForm from './views/InspectionForm.vue';
 import SettingsForm from './views/SettingsForm.vue';
 import { startSync } from './lib/store.js';
 import { localDate } from './lib/calc.js';
@@ -15,6 +16,7 @@ const tabs = [['home', '首頁'], ['list', '紀錄'], ['stats', '統計']];
 const tab = ref('home');
 const entry = ref(null); // { kind, record?, preset? }
 const odo = ref(null); // { record? }
+const inspection = ref(false);
 const settings = ref(false);
 const toast = ref(null);
 const today = ref(localDate());
@@ -41,6 +43,7 @@ function changeOdo() {
 function done(message) {
   entry.value = null;
   odo.value = null;
+  inspection.value = false;
   toast.value = message;
   clearTimeout(timer);
   timer = setTimeout(() => { toast.value = null; }, message.undo ? 6000 : 3000);
@@ -59,7 +62,7 @@ onMounted(() => {
 
 <template>
   <main>
-    <HomeView v-if="tab === 'home'" :today="today" @add="add" @odo="changeOdo" @settings="settings = true" />
+    <HomeView v-if="tab === 'home'" :today="today" @add="add" @odo="changeOdo" @inspection="inspection = true" @settings="settings = true" />
     <RecordsView v-else-if="tab === 'list'" @edit="edit" />
     <StatsView v-else :today="today" />
   </main>
@@ -81,6 +84,7 @@ onMounted(() => {
 
   <EntryForm v-if="entry" v-bind="entry" :today="today" @close="entry = null" @done="done" />
   <OdoForm v-if="odo" v-bind="odo" :today="today" @close="odo = null" @done="done" />
+  <InspectionForm v-if="inspection" :today="today" @close="inspection = false" @done="done" />
   <SettingsForm v-if="settings" @close="settings = false" />
 </template>
 

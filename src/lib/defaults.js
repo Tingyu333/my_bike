@@ -24,6 +24,9 @@ export const EXTRA_ITEMS = ['來令片', '前輪胎', '後輪胎', '電瓶'];
 // 只更改里程時，存成一筆這個項目的紀錄，試算表裡也看得懂
 export const ODO_ITEM = '更新里程';
 
+// 排氣定檢的到期日也存在「保養」分頁，日期欄就是到期日，不是做過的保養
+export const INSPECTION_ITEM = '排氣定檢到期日';
+
 export const DEFAULT_BIKE = { id: 'bike', name: '我的機車', grade: '95' };
 
 export const GRADES = ['92', '95', '98'];

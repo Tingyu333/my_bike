@@ -1,3 +1,5 @@
+import { INSPECTION_ITEM } from './defaults.js';
+
 const DAY = 24 * 60 * 60 * 1000;
 
 const isNum = (v) => typeof v === 'number' && Number.isFinite(v);
@@ -73,7 +75,6 @@ export function fuelEconomy(fuel) {
  * state: over（該做了）/ soon（快到了）/ ok / none（還沒有紀錄）
  */
 export function serviceStatus(plan, service, odo, today) {
-  const order = { over: 0, soon: 1, ok: 2, none: 3 };
   return plan
     .filter((p) => p.item && (p.km || p.months))
     .map((p) => {
@@ -105,7 +106,22 @@ export function serviceStatus(plan, service, odo, today) {
         state: over ? 'over' : soon ? 'soon' : 'ok',
       };
     })
-    .sort((a, b) => order[a.state] - order[b.state] || b.progress - a.progress);
+    .sort(byUrgency);
+}
+
+const ORDER = { over: 0, soon: 1, ok: 2, none: 3 };
+export const byUrgency = (a, b) => ORDER[a.state] - ORDER[b.state] || b.progress - a.progress;
+
+/** 排氣定檢：每年固定一天到期。沒設定時回傳 null */
+export function inspectionStatus(service, today) {
+  const dueDate = service.find((s) => s.items.includes(INSPECTION_ITEM))?.date;
+  if (!dueDate) return null;
+  const daysLeft = daysBetween(today, dueDate);
+  return {
+    id: 'inspection', item: '排氣定檢', last: null, kmLeft: null, dueOdo: null, daysLeft, dueDate,
+    progress: Math.min(1, Math.max(0, 1 - daysLeft / 365)),
+    state: daysLeft <= 0 ? 'over' : daysLeft <= 30 ? 'soon' : 'ok',
+  };
 }
 
 /** 最近 n 個月的花費，舊到新 */

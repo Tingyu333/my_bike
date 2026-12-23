@@ -2,7 +2,7 @@
 import { computed, ref } from 'vue';
 import Icon from '../components/Icon.vue';
 import { store } from '../lib/store.js';
-import { ODO_ITEM } from '../lib/defaults.js';
+import { INSPECTION_ITEM, ODO_ITEM } from '../lib/defaults.js';
 import { byNewest, fuelEconomy } from '../lib/calc.js';
 import { money, num } from '../lib/format.js';
 
@@ -16,7 +16,7 @@ const kmpl = computed(() => new Map(fuelEconomy(store.fuel).segments.map((s) => 
 const months = computed(() => {
   const rows = [
     ...store.fuel.map((r) => ({ ...r, kind: 'fuel', spent: r.amount || 0, raw: r })),
-    ...store.service.map((r) => ({
+    ...store.service.filter((r) => !r.items.includes(INSPECTION_ITEM)).map((r) => ({
       ...r, kind: 'service', spent: r.cost || 0, raw: r,
       odoOnly: r.items.length === 1 && r.items[0] === ODO_ITEM,
     })),
